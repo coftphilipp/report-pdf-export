@@ -4,15 +4,20 @@ QGIS plugin to export a QGIS report to a single PDF with a reliable page-by-page
 
 ## Why
 
-For some reports, the built-in PDF export of QGIS reports 100% (for example "18 of 18") long before the PDF has actually been written. This plugin renders the report page by page and only moves the progress indicator forward once a page is finished.
+For some reports, the built-in PDF export of QGIS reports completion long before the PDF has actually been written. This plugin first counts the exact number of pages and then renders the report page by page, so the progress shown is always real and the total never changes during the export.
 
 ## Usage
 
 1. Open a QGIS project that contains at least one report (Project > Layout Manager > Report).
 2. Start the plugin from the toolbar button, from *Plugins > Report PDF Export*, or by typing `Report PDF Export` in the locator bar (bottom left).
-3. Select the report and choose where to save the PDF.
+3. Select the report and click *Export as PDF*, then choose where to save the PDF.
+4. When the export is finished, open the PDF or its folder directly from the window.
 
-The plugin checks first whether the target file can be written. If the PDF is still open in a PDF viewer, you get a clear message instead of a generic file error.
+The plugin checks first whether the target file can be written. If the PDF is still open in a PDF viewer, you get a clear message instead of a generic file error. A running export can be canceled at any time; no partial PDF is left behind.
+
+## Languages
+
+The window is available in German, French and English. Switch with the flags in the top right corner; the choice is remembered.
 
 ## Requirements
 

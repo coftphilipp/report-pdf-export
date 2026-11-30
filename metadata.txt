@@ -2,8 +2,8 @@
 name=Report PDF Export
 qgisMinimumVersion=3.40
 description=Exports a QGIS report to a single PDF with a reliable page-by-page progress indicator.
-about=Report PDF Export exports a complete QGIS report (created in the Report Designer) to one PDF file without opening the Report Designer. The plugin renders the report page by page and shows the real progress, because the built-in export often reports completion long before the PDF is actually written. Before exporting, it checks whether the target file can be written, for example when the PDF is still open in a PDF viewer, and shows a clear message instead of a generic file error. Start it from the toolbar, the Plugins menu or by typing "Report PDF Export" in the locator bar.
-version=1.0.0
+about=Report PDF Export exports a complete QGIS report (created in the Report Designer) to one PDF file without opening the Report Designer. The plugin renders the report page by page and shows the real progress, because the built-in export often reports completion long before the PDF is actually written. Before exporting, it checks whether the target file can be written, for example when the PDF is still open in a PDF viewer, and shows a clear message instead of a generic file error. The plugin first counts the exact number of pages, so the total shown never changes during the export. The window is available in German, French and English. Start it from the toolbar, the Plugins menu or by typing "Report PDF Export" in the locator bar.
+version=1.0.1
 author=COFT
 email=philipp.feyerabend@coft.lu
 
@@ -11,7 +11,8 @@ homepage=https://github.com/coftphilipp/report-pdf-export
 tracker=https://github.com/coftphilipp/report-pdf-export/issues
 repository=https://github.com/coftphilipp/report-pdf-export
 
-changelog=1.0.0 - First public release: PDF export of QGIS reports with page-by-page progress and a write-access check for the target file.
+changelog=1.0.1 - New window in the COFT style with German, French and English; exact page count before the export; problems that do not stop the export are written to the QGIS message log.
+    1.0.0 - First release: PDF export of QGIS reports with exact page count and page-by-page progress, write-access check for the target file, window in German, French and English.
 
 tags=report,pdf,export,print layout,progress
 category=Plugins
