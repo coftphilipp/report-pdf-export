@@ -2,7 +2,7 @@
 name=Report PDF Export
 qgisMinimumVersion=3.40
 description=Exports a QGIS report to a single PDF with a reliable page-by-page progress indicator.
-about=Report PDF Export exports a complete QGIS report (created in the Report Designer) to one PDF file without opening the Report Designer. The plugin renders the report page by page and shows the real progress, because the built-in export often reports 100% long before the PDF is actually written. Before exporting, it checks whether the target file can be written, for example when the PDF is still open in a PDF viewer, and shows a clear message instead of a generic file error. Start it from the toolbar, the Plugins menu or by typing "Report PDF Export" in the locator bar.
+about=Report PDF Export exports a complete QGIS report (created in the Report Designer) to one PDF file without opening the Report Designer. The plugin renders the report page by page and shows the real progress, because the built-in export often reports completion long before the PDF is actually written. Before exporting, it checks whether the target file can be written, for example when the PDF is still open in a PDF viewer, and shows a clear message instead of a generic file error. Start it from the toolbar, the Plugins menu or by typing "Report PDF Export" in the locator bar.
 version=1.0.0
 author=COFT
 email=philipp.feyerabend@coft.lu
