@@ -35,7 +35,7 @@ class Report_Export_ENFilter(QgsLocatorFilter):
         return PLUGIN_NAME
 
     def flags(self):
-        return QgsLocatorFilter.FlagFast
+        return QgsLocatorFilter.Flag.FlagFast
 
     def fetchResults(self, search, context, feedback):
         term = search.strip().lower()

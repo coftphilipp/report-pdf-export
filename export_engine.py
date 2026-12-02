@@ -70,7 +70,7 @@ class ExportResult:
 
 def _log(context, error):
     """Records a problem that does not stop the export in the QGIS message log."""
-    QgsMessageLog.logMessage(f"{context}: {error}", LOG_TAG, Qgis.Warning)
+    QgsMessageLog.logMessage(f"{context}: {error}", LOG_TAG, Qgis.MessageLevel.Warning)
 
 
 def _process_events():
@@ -114,7 +114,7 @@ def _layout_unit_millimeters():
     layout_unit = getattr(Qgis, "LayoutUnit", None)  # QGIS 3.30 and newer
     if layout_unit is not None:
         return layout_unit.Millimeters
-    return QgsUnitTypes.LayoutMillimeters
+    return QgsUnitTypes.LayoutUnit.LayoutMillimeters
 
 
 def _page_size_mm(layout, page_index):
@@ -135,8 +135,8 @@ def _set_writer_page_size(writer, width_mm, height_mm):
         return
     try:  # Qt 6
         from qgis.PyQt.QtGui import QPageLayout, QPageSize
-        writer.setPageSize(QPageSize(size, QPageSize.Millimeter))
-        writer.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout.Millimeter)
+        writer.setPageSize(QPageSize(size, QPageSize.Unit.Millimeter))
+        writer.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout.Unit.Millimeter)
     except Exception as error:  # noqa: BLE001
         _log("PDF page size could not be set, using the default size", error)
 
@@ -262,9 +262,9 @@ def export_report_to_pdf(report, output_path, progress, is_canceled):
                     _set_writer_margins(writer)
                     if not painter.begin(writer):
                         return ExportResult(PDF_OPEN_FAILED)
-                    painter.setRenderHint(QPainter.Antialiasing, True)
-                    painter.setRenderHint(QPainter.TextAntialiasing, True)
-                    painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+                    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+                    painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+                    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
                     page_started = True
                 else:
                     # Pages usually share one size; if not, set it before the next page.

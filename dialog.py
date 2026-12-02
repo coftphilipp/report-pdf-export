@@ -11,11 +11,11 @@
 import os
 import re
 
-from qgis.PyQt.QtCore import QEvent, QSize, Qt, QUrl, pyqtSignal
-from qgis.PyQt.QtGui import QColor, QDesktopServices, QIcon
+from qgis.PyQt.QtCore import QEvent, QRectF, QSize, Qt, QTimer, QUrl, pyqtSignal
+from qgis.PyQt.QtGui import QColor, QDesktopServices, QFontDatabase, QIcon, QPainter
 from qgis.PyQt.QtWidgets import (
     QDialog, QFileDialog, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel,
-    QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QStackedWidget,
+    QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QStackedWidget,
     QToolButton, QVBoxLayout, QWidget,
 )
 from qgis.core import QgsProject, QgsReport, QgsReportSectionFieldGroup, QgsSettings
@@ -33,6 +33,9 @@ LAST_FOLDER_KEY = "report_pdf_export/last_folder"
 
 # Colours taken from the COFT QField plugins
 GREEN = "#80cc28"
+# Same font as the QField plugins on Windows (system font Segoe UI); the others are
+# fallbacks for macOS and Linux. QGIS itself uses the older "MS Shell Dlg 2".
+FONT_FAMILIES = ["Segoe UI", "Noto Sans", "Helvetica Neue", "Arial"]
 STYLE = f"""
 QFrame#card {{ background: #ffffff; border-radius: 12px; }}
 QFrame#header {{ background: #212121; border-top-left-radius: 12px; border-top-right-radius: 12px; }}
@@ -62,8 +65,6 @@ QPushButton#action {{ background: #e0e0e0; color: #1f1f1f; border: none; border-
 QPushButton#action:hover {{ background: #d5d5d5; }}
 QPushButton#action:pressed {{ background: #c8c8c8; }}
 QPushButton#action:disabled {{ background: #efefef; color: #a0a0a0; }}
-QProgressBar {{ background: #e6e6e6; border: none; border-radius: 6px; max-height: 12px; min-height: 12px; }}
-QProgressBar::chunk {{ background: {GREEN}; border-radius: 6px; }}
 QPlainTextEdit {{ background: #f4f4f4; color: #333333; border: 1px solid #dddddd; border-radius: 6px;
                   font-family: Consolas, monospace; font-size: 11px; }}
 """
@@ -75,6 +76,18 @@ def _shadow(widget, blur=10, dy=2, alpha=70):
     effect.setOffset(0, dy)
     effect.setColor(QColor(0, 0, 0, alpha))
     widget.setGraphicsEffect(effect)
+
+
+def _style_with_font():
+    """The style sheet, led by the first font of FONT_FAMILIES installed on this computer."""
+    try:
+        available = set(QFontDatabase.families())    # Qt 6
+    except TypeError:
+        available = set(QFontDatabase().families())  # Qt 5
+    family = next((name for name in FONT_FAMILIES if name in available), "")
+    # The style sheet sets font sizes; the family therefore has to be set here as
+    # well, otherwise Qt falls back to the QGIS font.
+    return (f'QWidget {{ font-family: "{family}"; }}\n' if family else "") + STYLE
 
 
 def _repolish(widget):
@@ -92,10 +105,17 @@ def _label(object_name, wrap=True):
 def _button(slot):
     button = QPushButton()
     button.setObjectName("action")
-    button.setCursor(Qt.PointingHandCursor)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
     button.clicked.connect(slot)
     _shadow(button, blur=8, dy=2, alpha=60)
     return button
+
+
+def _global_point(event):
+    """Mouse position on screen; Qt 6 renamed globalPos() to globalPosition()."""
+    if hasattr(event, "globalPosition"):
+        return event.globalPosition().toPoint()
+    return event.globalPos()
 
 
 def _breakable(text):
@@ -113,6 +133,77 @@ def _grouping_fields(section, result=None):
     return result
 
 
+class ProgressStripe(QWidget):
+    """
+    Green progress bar drawn by the plugin itself.
+
+    QProgressBar repaints itself immediately on every new value; inside this
+    window (which has a drop shadow) those repaints do not reach the screen,
+    so the bar stayed empty while the percentage kept counting.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(12)
+        self._minimum, self._maximum, self._value = 0, 100, 0
+        self._busy_position = 0.0
+        self._timer = QTimer(self)
+        self._timer.setInterval(30)
+        self._timer.timeout.connect(self._advance_busy)
+
+    def minimum(self):
+        return self._minimum
+
+    def maximum(self):
+        return self._maximum
+
+    def value(self):
+        return self._value
+
+    def setRange(self, minimum, maximum):  # noqa: N802 - same name as QProgressBar
+        self._minimum, self._maximum = minimum, maximum
+        if maximum <= minimum:
+            self._timer.start()
+        else:
+            self._timer.stop()
+        self.update()
+
+    def setValue(self, value):  # noqa: N802 - same name as QProgressBar
+        self._value = value
+        self.update()
+
+    def _advance_busy(self):
+        self._busy_position = (self._busy_position + 0.015) % 1.0
+        self.update()
+
+    def hideEvent(self, event):
+        self._timer.stop()
+        super().hideEvent(event)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
+        rect = QRectF(self.rect())
+        radius = rect.height() / 2
+        painter.setBrush(QColor("#e6e6e6"))
+        painter.drawRoundedRect(rect, radius, radius)
+        painter.setBrush(QColor(GREEN))
+        if self._maximum > self._minimum:
+            share = (self._value - self._minimum) / (self._maximum - self._minimum)
+            share = max(0.0, min(1.0, share))
+            if share > 0:
+                width = max(rect.height(), rect.width() * share)
+                painter.drawRoundedRect(QRectF(0, 0, width, rect.height()), radius, radius)
+        else:
+            # unknown total (e.g. while counting pages): a short segment runs from left to right
+            segment = rect.width() * 0.25
+            x = (rect.width() + segment) * self._busy_position - segment
+            painter.setClipRect(rect)
+            painter.drawRoundedRect(QRectF(x, 0, segment, rect.height()), radius, radius)
+        painter.end()
+
+
 class ReportRow(QFrame):
     """One report in the list: check mark, name and grouping."""
 
@@ -123,13 +214,13 @@ class ReportRow(QFrame):
         self.report = report
         self.setObjectName("row")
         self.setProperty("alt", "true" if alternate else "false")
-        self.setCursor(Qt.PointingHandCursor)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMinimumHeight(58)
 
         self.check = QLabel("✓")
         self.check.setObjectName("check")
         self.check.setFixedSize(24, 24)
-        self.check.setAlignment(Qt.AlignCenter)
+        self.check.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.name = _label("rowName")
         self.name.setText(report.name())
         self.sub = _label("rowSub")
@@ -141,7 +232,7 @@ class ReportRow(QFrame):
         row = QHBoxLayout(self)
         row.setContentsMargins(12, 8, 12, 8)
         row.setSpacing(12)
-        row.addWidget(self.check, 0, Qt.AlignVCenter)
+        row.addWidget(self.check, 0, Qt.AlignmentFlag.AlignVCenter)
         row.addLayout(text, 1)
 
     def set_checked(self, checked):
@@ -153,17 +244,17 @@ class ReportRow(QFrame):
         self.sub.setText(tr(lang, "grouped_by", fields=" › ".join(fields)) if fields else tr(lang, "no_grouping"))
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton:
+        if event.button() == Qt.MouseButton.LeftButton:
             self.clicked.emit(self)
         super().mousePressEvent(event)
 
 
 class ReportExportDialog(QDialog):
     def __init__(self, parent=None):
-        super().__init__(parent, Qt.Dialog | Qt.FramelessWindowHint)
-        self.setAttribute(Qt.WA_TranslucentBackground)
+        super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setModal(True)
-        self.setStyleSheet(STYLE)
+        self.setStyleSheet(_style_with_font())
         self.setMinimumSize(460, 560)
         self.setMaximumWidth(760)
         self.resize(500, 680)
@@ -210,7 +301,7 @@ class ReportExportDialog(QDialog):
 
         self.title = _label("title", wrap=False)
         self.title.setMinimumWidth(40)
-        self.title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.title.installEventFilter(self)
         row.addWidget(self.title, 1)
 
@@ -222,7 +313,7 @@ class ReportExportDialog(QDialog):
             button.setFixedSize(34, 34)
             button.setIcon(QIcon(FLAGS[lang]))
             button.setIconSize(QSize(25, 18))
-            button.setCursor(Qt.PointingHandCursor)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setToolTip(tr(lang, "language_name"))
             button.clicked.connect(lambda _checked=False, code=lang: self.set_language(code))
             self.flag_buttons[lang] = button
@@ -233,7 +324,7 @@ class ReportExportDialog(QDialog):
         self.close_button.setObjectName("close")
         self.close_button.setText("✕")
         self.close_button.setFixedSize(40, 40)
-        self.close_button.setCursor(Qt.PointingHandCursor)
+        self.close_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.close_button.clicked.connect(self.reject)
         row.addWidget(self.close_button)
         return self.header
@@ -266,8 +357,8 @@ class ReportExportDialog(QDialog):
         self.rows_layout.addStretch(1)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(self.rows_widget)
         column.addWidget(scroll, 1)
 
@@ -282,8 +373,7 @@ class ReportExportDialog(QDialog):
         page, column = self._page()
         self.progress_heading = _label("heading")
         self.progress_report = _label("strong")
-        self.progress_bar = QProgressBar()
-        self.progress_bar.setTextVisible(False)
+        self.progress_bar = ProgressStripe()
         self.progress_status = _label("text")
         column.addWidget(self.progress_heading)
         column.addWidget(self.progress_report)
@@ -299,7 +389,7 @@ class ReportExportDialog(QDialog):
         page, column = self._page()
         self.result_heading = _label("heading")
         self.result_text = _label("text")
-        self.result_text.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.result_text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.details_label = _label("strong")
         self.details_text = QPlainTextEdit()
         self.details_text.setReadOnly(True)
@@ -321,7 +411,8 @@ class ReportExportDialog(QDialog):
 
     def _load_reports(self):
         manager = QgsProject.instance().layoutManager()
-        reports = sorted((l for l in manager.layouts() if isinstance(l, QgsReport)), key=lambda r: r.name().lower())
+        reports = sorted((layout for layout in manager.layouts() if isinstance(layout, QgsReport)),
+                         key=lambda report: report.name().lower())
         for index, report in enumerate(reports):
             row = ReportRow(report, alternate=index % 2 == 1)
             row.clicked.connect(self._select_row)
@@ -433,7 +524,7 @@ class ReportExportDialog(QDialog):
         self.details_label.setVisible(show_details)
         self.details_text.setVisible(show_details)
         self.details_text.setPlainText(detail if show_details else "")
-        self.details_text.setLineWrapMode(QPlainTextEdit.WidgetWidth)
+        self.details_text.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
         self.open_pdf_button.setVisible(ok)
         self.open_folder_button.setVisible(ok)
         self.again_button.setText(t("again") if ok else t("back"))
@@ -476,6 +567,7 @@ class ReportExportDialog(QDialog):
                 self.selected.report, output_path, self._on_progress, lambda: self.cancel_requested)
         finally:
             self.busy = False
+            self.progress_bar.setRange(0, 1)  # stops the running segment
             self.close_button.setEnabled(True)
         self._show_result(result.code, result.detail, result.pages, output_path)
 
@@ -532,12 +624,12 @@ class ReportExportDialog(QDialog):
         # The window has no system title bar, so it is moved by dragging the header.
         # getattr: Qt already sends events while the header is still being built.
         if watched is getattr(self, "header", None) or watched is getattr(self, "title", None):
-            if event.type() == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
-                self._drag_offset = event.globalPos() - self.frameGeometry().topLeft()
+            if event.type() == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+                self._drag_offset = _global_point(event) - self.frameGeometry().topLeft()
                 return True
-            if event.type() == QEvent.MouseMove and self._drag_offset is not None:
-                self.move(event.globalPos() - self._drag_offset)
+            if event.type() == QEvent.Type.MouseMove and self._drag_offset is not None:
+                self.move(_global_point(event) - self._drag_offset)
                 return True
-            if event.type() == QEvent.MouseButtonRelease:
+            if event.type() == QEvent.Type.MouseButtonRelease:
                 self._drag_offset = None
         return super().eventFilter(watched, event)
